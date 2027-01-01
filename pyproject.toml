@@ -1,0 +1,28 @@
+[project]
+name = "inkfile"
+version = "0.1.0"
+description = "Reads, writes and checks .ink files: plain text in named sections"
+readme = "README.md"
+license = "PolyForm-Noncommercial-1.0.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.12,<4.0.0"
+dependencies = ["pyyaml (>=6.0.3,<7.0.0)"]
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-cov (>=7.1.0,<8.0.0)",
+    "pylint (>=4.0.8,<5.0.0)",
+    "ty (>=0.0.80,<0.0.81)",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["uv_build>=0.12.10,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+# The package is the `inkfile` folder at the repository root, not under `src/`.
+module-root = ""

@@ -1,6 +1,6 @@
 [project]
 name = "inkfile"
-version = "0.1.0"
+version = "0.2.0"
 description = "Reads, writes and checks .ink files: plain text in named sections"
 readme = "README.md"
 license = "PolyForm-Noncommercial-1.0.0"

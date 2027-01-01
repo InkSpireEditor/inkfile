@@ -15,7 +15,7 @@ from collections.abc import Mapping
 
 import yaml
 
-from .checks import WARNING, Problem, yaml_problem
+from .problems import WARNING, Problem, yaml_problem
 
 #: How many hexadecimal characters of the digest a key keeps: 64 bits of it.
 HASH_LENGTH = 16

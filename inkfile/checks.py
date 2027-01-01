@@ -3,41 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping
-from dataclasses import dataclass
 from typing import Any
 
 import yaml
 from yaml.constructor import SafeConstructor
 
+from .markers import MARKERS_KEY, has_markers, read_markers
+from .problems import ERROR, WARNING, Problem, yaml_problem
 from .sections import SECTION_BODY, SECTION_META, Section, read_sections, section_name, split_lines
-
-ERROR = "error"
-WARNING = "warning"
 
 #: Checks the value of one header key. Takes the value as YAML reads it, and answers a
 #: `(level, message)` pair for each problem, `level` being `ERROR` or `WARNING`.
 type KeyCheck = Callable[[Any], Iterable[tuple[str, str]]]
-
-
-@dataclass(frozen=True)
-class Problem:
-    """Something wrong, at the line it is on."""
-
-    line: int
-    level: str
-    message: str
-
-
-def yaml_problem(text: str, error: Exception) -> tuple[int, str]:
-    """Where in `text` the YAML reader stopped, as a line counted from 1, and why.
-
-    The line is `0` for an `error` that does not say where it is. Lines are counted from
-    the character the reader stopped at, because its own line numbers also count U+0085,
-    U+2028 and U+2029 as line endings.
-    """
-    mark = getattr(error, "problem_mark", None)
-    line = text.count("\n", 0, mark.index) + 1 if mark is not None else 0
-    return line, getattr(error, "problem", None) or str(error)
 
 
 def _key_lines(text: str) -> dict[object, int]:
@@ -50,6 +27,33 @@ def _key_lines(text: str) -> dict[object, int]:
         for key, _value in root.value
         if key.tag != "tag:yaml.org,2002:merge"  # `<<`, which is not a key of its own
     }
+
+
+def _check_markers(value: object) -> list[tuple[str, str]]:
+    """An error for a `markers` key that says neither that there are markers nor that there
+    are none."""
+    if isinstance(value, bool):
+        return []
+    return [(ERROR, f'"{MARKERS_KEY}" has to be true or false')]
+
+
+def _marker_problems(found: list[Section]) -> list[Problem]:
+    """Everything wrong with the markers in the body, in a file whose header turns them on.
+
+    Of a section opened twice, the last is the one read, as in `document.parse`.
+    """
+    last = {section.name: section for section in found}
+    meta, body = last.get(SECTION_META), last.get(SECTION_BODY)
+    if meta is None or body is None:
+        return []
+    try:
+        metadata = yaml.safe_load(meta.text)
+    except (yaml.YAMLError, ValueError):  # reported with the header's own problems
+        return []
+    if not isinstance(metadata, dict) or not has_markers(metadata):
+        return []
+    _, problems = read_markers(body.text)
+    return [Problem(body.line + p.line, p.level, p.message) for p in problems]
 
 
 def _header_problems(
@@ -101,8 +105,9 @@ def check(
     that checks its value, whose problems are reported on the line of that key. A key not
     in `keys` is a warning only if `warn_unknown_keys` is true.
 
-    A file with no sections has nothing to report: it is all body, and the body is not
-    examined.
+    The key `markers` has a meaning of its own (see `markers`) and is always known. Where it
+    is `true`, a marker in the body with text after it is an error. Nothing else in the body
+    is examined, so a file with no sections, which is all body, has nothing to report.
     """
     found = read_sections(text)
     if found is None:
@@ -111,7 +116,8 @@ def check(
         return []
 
     known = {SECTION_META, SECTION_BODY, *sections}
-    problems: list[Problem] = []
+    known_keys = {MARKERS_KEY: _check_markers, **(keys or {})}
+    problems = _marker_problems(found)
     seen: set[str] = set()
     for index, section in enumerate(found):
         if section.name in seen:
@@ -132,7 +138,7 @@ def check(
                         "will not find it",
                     )
                 )
-            problems += _header_problems(section, keys or {}, warn_unknown_keys)
+            problems += _header_problems(section, known_keys, warn_unknown_keys)
         elif section.name not in known:
             problems.append(
                 Problem(

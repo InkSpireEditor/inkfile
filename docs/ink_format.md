@@ -16,11 +16,12 @@ A file with no fence line anywhere is all body, so a plain text file is a valid 
 
 ## Grammar
 
-Lines are classified first, then grouped:
+Lines are classified first, then grouped. The notation is ABNF (RFC 5234), where `%s` makes a
+string case-sensitive (RFC 7405):
 
 ```abnf
 ; lexical: classify each line
-fence-line = "=====" 1*SP "ink:" name *SP EOL
+fence-line = "=====" 1*SP %s"ink:" name *SP EOL
 name       = 1*32( %x61-7A / "_" )        ; lowercase ASCII and underscore
 text-line  = *( %x00-09 / %x0B-FF ) EOL   ; any line that is not a fence-line
 EOL        = LF / CRLF                    ; optional on the last line of the file
@@ -73,6 +74,50 @@ read correctly.
 
 `short_hash` is the first 16 hexadecimal characters of the `blake2b` digest of a text's UTF-8
 bytes. Which text is hashed is the program's choice.
+
+## Markers
+
+An entry kept under a hash is lost when the text that was hashed is edited by hand. A marker
+on the line prevents that. It is the start of the entry's hash:
+
+```
+===== ink:meta
+markers: true
+===== ink:body
+- Project
+  - Goals ^7be4
+===== ink:notes
+"7be48fc73f0ebe9c": {color: "blue"}
+```
+
+Markers exist only in a file whose header says `markers: true`. In any other, `^7be4` is text.
+
+```abnf
+; lexical: a line of the body that has a marker
+marked-line = [ text-start WSP ] marker *WSP EOL
+text-start  = *( %x00-09 / %x0B-FF )      ; the line without its marker
+marker      = "^" 4*16( DIGIT / %x61-66 ) ; lowercase hexadecimal
+```
+
+- **A marker ends its line.** Only spaces and tabs may follow it. With any other text after
+  it, as in `- Goals ^7be4 and more`, the body cannot be read: `read_markers` returns nothing
+  and says which line is wrong, and `check` reports an error.
+- **Text that looks like a marker** is written in double quotes, with JSON's escapes:
+  `- "Foo ^7be4"`. A marker is not looked for inside a double-quoted string. Quotes around any
+  other text are part of it. `2^1024` has no space before its `^`, so it is only text.
+- **Length.** A marker has 4 characters, or as many as it takes for no other key of the
+  section to start with them. Only a hash of 16 characters gets one.
+- **Written with the hash.** When the hash changes, so does the marker. A file is always
+  written with markers and entries that match.
+
+Entries are given to the items of the body in this order:
+
+1. An item with a marker gets the entry whose key starts with it, whatever its text is now. If
+   a line was copied with its marker, the copy whose hash is still the key gets the entry, or
+   else the first one. The others get none.
+2. An item with no marker gets the entry under its own hash, if it is still free. So does one
+   whose marker matches no entry, or several, which is also a warning.
+3. What to do with an entry left over is the program's choice.
 
 ## Reading and writing back
 
